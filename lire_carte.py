@@ -1,4 +1,5 @@
 import re
+from functools import lru_cache
 
 import easyocr
 
@@ -15,9 +16,15 @@ CHAMPS = {
 }
 
 
+@lru_cache
+def obtenir_lecteur():
+    """Charge le modèle une seule fois."""
+    return easyocr.Reader(["fr"], gpu=False)
+
+
 def lire_lignes(chemin):
     """Lit la carte et regroupe les mots qui sont sur la même ligne."""
-    lecteur = easyocr.Reader(["fr"], gpu=False)
+    lecteur = obtenir_lecteur()
     mots = []
     for boite, texte, confiance in lecteur.readtext(chemin):
         x = min(point[0] for point in boite)
@@ -40,6 +47,7 @@ def lire_lignes(chemin):
 
 
 def extraire_champs(lignes):
+    """Cherche chaque champ dans le texte lu, avec son score de confiance."""
     fiche = {}
     for champ, motif in CHAMPS.items():
         fiche[champ] = (None, 0.0)
@@ -51,17 +59,9 @@ def extraire_champs(lignes):
     return fiche
 
 
-lignes = lire_lignes(IMAGE)
-print("--- Texte lu ---")
-for texte, confiance in lignes:
-    print(f"{confiance:.0%}  {texte}")
-
-fiche = extraire_champs(lignes)
-print("--- Fiche ---")
-for champ, (valeur, confiance) in fiche.items():
-    etat = "OK" if valeur and confiance >= SEUIL else "A VERIFIER"
-    print(f"{champ} : {valeur} ({confiance:.0%}) {etat}")
-
-code_barres = lire_numero(IMAGE)
-print("--- Controle ---")
-print("Code-barres et texte identiques :", code_barres == fiche["numero"][0])
+if __name__ == "__main__":
+    fiche = extraire_champs(lire_lignes(IMAGE))
+    for champ, (valeur, confiance) in fiche.items():
+        etat = "OK" if valeur and confiance >= SEUIL else "A VERIFIER"
+        print(f"{champ} : {valeur} ({confiance:.0%}) {etat}")
+    print("Code-barres identique :", lire_numero(IMAGE) == fiche["numero"][0])

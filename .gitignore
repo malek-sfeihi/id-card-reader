@@ -3,3 +3,4 @@ __pycache__/
 .env
 .vscode/
 images_reelles/
+test_images/
