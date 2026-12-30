@@ -1,8 +1,10 @@
 import re
+import sys
 from functools import lru_cache
 
 import easyocr
 
+from check_quality import is_blurry
 from lire_code_barres import lire_numero
 
 IMAGE = "carte_fictive.png"
@@ -59,9 +61,18 @@ def extraire_champs(lignes):
     return fiche
 
 
-if __name__ == "__main__":
-    fiche = extraire_champs(lire_lignes(IMAGE))
+def main():
+    chemin = sys.argv[1] if len(sys.argv) > 1 else IMAGE
+    if is_blurry(chemin):
+        print("Photo trop floue : merci de la reprendre.")
+        return
+
+    fiche = extraire_champs(lire_lignes(chemin))
     for champ, (valeur, confiance) in fiche.items():
         etat = "OK" if valeur and confiance >= SEUIL else "A VERIFIER"
         print(f"{champ} : {valeur} ({confiance:.0%}) {etat}")
-    print("Code-barres identique :", lire_numero(IMAGE) == fiche["numero"][0])
+    print("Code-barres identique :", lire_numero(chemin) == fiche["numero"][0])
+
+
+if __name__ == "__main__":
+    main()

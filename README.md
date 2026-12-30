@@ -1,4 +1,4 @@
-# 🪪 ID Card Reader
+# ID Card Reader
 
 **Reads an ID card, fills in the form, and tells the agent what to double-check.**
 
@@ -47,23 +47,6 @@ venv\Scripts\python evaluate.py
 
 The OCR models are downloaded on the first run.
 
-## Project structure
-
-| File                  | Role                                   |
-| --------------------- | -------------------------------------- |
-| `creer_carte.py`      | Generates a fictional card             |
-| `lire_code_barres.py` | Reads the card number from the barcode |
-| `lire_carte.py`       | Extracts the fields with OCR           |
-| `evaluate.py`         | Measures accuracy on degraded images   |
-
-## Roadmap
-
-- [x] Barcode reading
-- [x] OCR with confidence scores
-- [x] Evaluation on degraded images
-- [ ] Blur detection, to ask for a new photo
-- [ ] Arabic text
-- [ ] Review screen for agents
 
 ## Tech stack
 
