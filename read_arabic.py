@@ -1,4 +1,5 @@
 import re
+from functools import lru_cache
 
 import easyocr
 
@@ -19,11 +20,16 @@ PATTERNS = {
 }
 
 
+@lru_cache
+def get_reader():
+    """Load the model only once."""
+    return easyocr.Reader(["ar", "en"], gpu=False)
+
+
 def read_lines(path):
     """Read the card and group words by line, from right to left."""
-    reader = easyocr.Reader(["ar", "en"], gpu=False)
     words = []
-    for box, text, confidence in reader.readtext(path):
+    for box, text, confidence in get_reader().readtext(path):
         x = max(point[0] for point in box)
         y = sum(point[1] for point in box) / 4
         words.append((y, x, text, confidence))
