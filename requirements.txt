@@ -3,3 +3,5 @@ numpy
 python-barcode
 zxing-cpp
 easyocr
+arabic-reshaper
+python-bidi
