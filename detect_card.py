@@ -6,7 +6,8 @@ import numpy as np
 from PIL import Image
 
 CARD_SIZE = (1000, 630)
-MIN_AREA = 0.15  # the card must fill at least 15% of the photo
+MIN_AREA = 0.2  # the card must fill at least 20% of the photo
+MIN_RATIO, MAX_RATIO = 1.3, 1.9  # a card is about 1.59 times wider than tall
 
 
 def order_corners(points):
@@ -21,28 +22,54 @@ def order_corners(points):
     return np.float32(points)
 
 
+def looks_like_card(corners):
+    sides = [np.linalg.norm(corners[i] - corners[(i + 1) % 4]) for i in range(4)]
+    ratio = (sides[0] + sides[2]) / (sides[1] + sides[3])
+    return MIN_RATIO < ratio < MAX_RATIO
+
+
+def find_corners(gray):
+    """Return the corners of the largest card-shaped area fully inside the photo."""
+    height, width = gray.shape
+    smooth = cv2.GaussianBlur(gray, (5, 5), 0)
+    kernel = np.ones((5, 5), np.uint8)
+    masks = [
+        cv2.dilate(cv2.Canny(smooth, 50, 150), kernel),
+        cv2.dilate(cv2.Canny(smooth, 20, 80), kernel),
+        cv2.threshold(smooth, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1],
+    ]
+    best, best_area = None, MIN_AREA * gray.size
+    for mask in masks:
+        contours, _ = cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+        for contour in contours:
+            hull = cv2.convexHull(contour)
+            area = cv2.contourArea(hull)
+            x, y, w, h = cv2.boundingRect(hull)
+            touches_border = x <= 1 or y <= 1 or x + w >= width - 1 or y + h >= height - 1
+            if area <= best_area or touches_border:
+                continue
+            for precision in (0.02, 0.03, 0.05):
+                shape = cv2.approxPolyDP(hull, precision * cv2.arcLength(hull, True), True)
+                if len(shape) == 4:
+                    corners = order_corners(shape.reshape(4, 2).astype(float))
+                    if looks_like_card(corners):
+                        best, best_area = corners, area
+                    break
+    return best
+
+
 def find_card(image):
     """Find the card and straighten it (it may still be upside down)."""
     photo = np.array(image.convert("RGB"))
     scale = 800 / max(photo.shape[:2])
     small = cv2.resize(photo, None, fx=scale, fy=scale)
-
-    gray = cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_RGB2GRAY), (5, 5), 0)
-    edges = cv2.dilate(cv2.Canny(gray, 50, 150), np.ones((5, 5), np.uint8))
-    contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-
-    for contour in sorted(contours, key=cv2.contourArea, reverse=True):
-        if cv2.contourArea(contour) < MIN_AREA * gray.size:
-            break
-        hull = cv2.convexHull(contour)
-        shape = cv2.approxPolyDP(hull, 0.02 * cv2.arcLength(hull, True), True)
-        if len(shape) == 4:
-            corners = order_corners(shape.reshape(4, 2) / scale)
-            width, height = CARD_SIZE
-            target = np.float32([[0, 0], [width, 0], [width, height], [0, height]])
-            matrix = cv2.getPerspectiveTransform(corners, target)
-            return Image.fromarray(cv2.warpPerspective(photo, matrix, CARD_SIZE))
-    return None
+    corners = find_corners(cv2.cvtColor(small, cv2.COLOR_RGB2GRAY))
+    if corners is None:
+        return None
+    width, height = CARD_SIZE
+    target = np.float32([[0, 0], [width, 0], [width, height], [0, height]])
+    matrix = cv2.getPerspectiveTransform(np.float32(corners / scale), target)
+    return Image.fromarray(cv2.warpPerspective(photo, matrix, CARD_SIZE))
 
 
 def read_upright(card, read):
@@ -61,39 +88,3 @@ def read_upright(card, read):
             if found == len(fields):
                 break
     return best[1], best[2]
-
-
-def main():
-    from read_arabic import extract_fields, read_lines
-
-    expected = {
-        "number": "01234567",
-        "last_name": "مثال",
-        "first_name": "أميرة",
-        "birth_date": "2000-01-01",
-    }
-    folder = Path("test_images")
-    folder.mkdir(exist_ok=True)
-    card = Image.open("arabic_card.png").convert("RGBA").resize((700, 441))
-
-    print("| Angle | Card found | Correct fields |")
-    print("|---|---|---|")
-    for angle in (0, 20, 45, 90, 135, 180, 270):
-        turned = card.rotate(angle, expand=True)
-        scene = Image.new("RGB", (1200, 900), "#5b4636")
-        position = ((1200 - turned.width) // 2, (900 - turned.height) // 2)
-        scene.paste(turned, position, turned)
-        scene.save(folder / f"desk_{angle}.png")
-
-        found = find_card(scene)
-        if found is None:
-            print(f"| {angle} | no | - |")
-            continue
-        upright, fields = read_upright(found, lambda path: extract_fields(read_lines(path)))
-        upright.save(folder / f"upright_{angle}.png")
-        correct = sum(fields[name][0] == value for name, value in expected.items())
-        print(f"| {angle} | yes | {correct}/4 |")
-
-
-if __name__ == "__main__":
-    main()
